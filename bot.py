@@ -692,8 +692,6 @@ def on_text_message(message: types.Message) -> None:
     )
 
 
-if __name__ == "__main__":
-    bot.infinity_polling(skip_pending=True)
 import os
 from threading import Thread
 from flask import Flask
@@ -711,3 +709,4 @@ def run_web():
 if __name__ == "__main__":
     Thread(target=run_web, daemon=True).start()
     bot.infinity_polling(skip_pending=True)
+
