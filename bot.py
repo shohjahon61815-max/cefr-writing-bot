@@ -163,7 +163,7 @@ class UserProfile:
     name: str = "Foydalanuvchi"
     free_tests_used: int = 0
     balance_uzs: int = 0
-        is_premium: bool = False
+    is_premium: bool = False
     total_topup_uzs: int = 0
     referrals_count: int = 0
     invited_by: int | None = None
