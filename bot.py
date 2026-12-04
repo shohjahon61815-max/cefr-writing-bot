@@ -13,28 +13,11 @@ BOT_TOKEN = "9117398861:AAEx0FiDLlHBkE86fkuqiBM23jThIm_obew"
 # 2. Admin Telegram ID:
 ADMIN_ID = 8014418451
 
-stats_users: Set[int] = set()
-total_messages_count: int = 0
-
 # 3. Karta, narx, bonus va bepul test limiti:
 CARD_NUMBER = "1234123412341234"
 TASK_PRICE_UZS = 10000
 REFERRAL_BONUS_UZS = 10000
 FREE_TEST_LIMIT = 5
-PREMIUM_PRICE_UZS = 99_000
-TOPUP_REWARDS = {
-    1: 300_000,
-    2: 200_000,
-    3: 100_000,
-    4: 50_000,
-    5: 50_000,
-    6: 50_000,
-    7: 50_000,
-    8: 50_000,
-    9: 50_000,
-    10: 50_000,
-}
-
 
 logging.basicConfig(level=logging.INFO)
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
@@ -163,8 +146,6 @@ class UserProfile:
     name: str = "Foydalanuvchi"
     free_tests_used: int = 0
     balance_uzs: int = 0
-    is_premium: bool = False
-    total_topup_uzs: int = 0
     referrals_count: int = 0
     invited_by: int | None = None
     total_writing_points: int = 0
@@ -201,9 +182,6 @@ def main_menu() -> types.ReplyKeyboardMarkup:
     kb.row(types.KeyboardButton("Hisobim"), types.KeyboardButton("Profilim"))
     kb.row(types.KeyboardButton("Bonus"), types.KeyboardButton("Reyting"))
     kb.row(types.KeyboardButton("Hisob to'ldirish"))
-    kb.row(types.KeyboardButton("💎 Premium"), types.KeyboardButton("🏆 Hisob reytingi"))
-
-
     return kb
 
 
@@ -354,30 +332,31 @@ def start_big_test(chat_id: int, u: UserProfile) -> None:
             "Assalomu alaykum! Sizda hozir davom etayotgan katta test bor. Avval joriy qismga javob yuboring.",
         )
         return
+
     if u.free_tests_used < FREE_TEST_LIMIT:
         u.free_tests_used += 1
         rem_free = FREE_TEST_LIMIT - u.free_tests_used
         bot.send_message(
             chat_id,
-            f"Assalomu alaykum! Bepul test imkoniyati "
-            f"({FREE_TEST_LIMIT - rem_free}/{FREE_TEST_LIMIT})"
+            f"Assalomu alaykum! Bepul test imkoniyatingiz ishga tushdi "
+            f"({FREE_TEST_LIMIT - rem_free}/{FREE_TEST_LIMIT} foydalanildi, {rem_free} ta bepul qoldi).",
         )
     elif u.balance_uzs >= TASK_PRICE_UZS:
         u.balance_uzs -= TASK_PRICE_UZS
         bot.send_message(
             chat_id,
-            f"Assalomu alaykum! Hisobingizdan {format_uzs(TASK_PRICE_UZS)} yechildi.\n"
-            f"Qolgan balans: {format_uzs(u.balance_uzs)}"
+            f"Assalomu alaykum! Hisobingizdan {format_uzs(TASK_PRICE_UZS)} yechildi. "
+            f"Qolgan balans: {format_uzs(u.balance_uzs)}.",
         )
     else:
         u.waiting_receipt = True
         bot.send_message(
             chat_id,
-            f"Assalomu alaykum! Bepul {FREE_TEST_LIMIT} ta test tugadi.\n"
-            f"1 ta test uchun {format_uzs(TASK_PRICE_UZS)} to'lov qiling.\n"
+            f"Assalomu alaykum! Bepul {FREE_TEST_LIMIT} ta test yakunlangan va hisobingizda "
+            f"1 ta test uchun {format_uzs(TASK_PRICE_UZS)} yetarli emas.\n\n"
             f"Karta raqami: {CARD_NUMBER}\n"
-            f"To'lov summasi: {format_uzs(TASK_PRICE_UZS)}\n"
-            "To'lov qilgach, chek rasmini shu yerga yuboring.",
+            f"To'lov summasi: {format_uzs(TASK_PRICE_UZS)}\n\n"
+            "To'lov qilgach, chek rasmini shu yerga yuboring. Tasdiqlangach hisobingiz to'ldiriladi.",
             reply_markup=main_menu(),
         )
         return
@@ -650,46 +629,11 @@ def cb_pay_ok(call: types.CallbackQuery) -> None:
         )
     except Exception:
         pass
-@bot.message_handler(func=lambda m: m.text in ["💎 Premium", "/premium"])
-def on_premium_cmd(message: types.Message) -> None:
-    u = get_user(message.from_user.id, message.from_user.full_name)
-    if u.is_premium:
-        bot.send_message(
-            message.chat.id,
-            "💎 Sizda *bir martalik Premium* faol! Testlar cheksiz.",
-            parse_mode="Markdown",
-        )
-        return
-
-    u.waiting_receipt = True
-    bot.send_message(
-        message.chat.id,
-        f"💎 *Bir martalik Premium — {format_uzs(PREMIUM_PRICE_UZS)}*\n"
-        "• Cheksiz test ishlash huquqi\n"
-        f"• Karta raqami: `{CARD_NUMBER}`\n"
-        "To'lov qilgach, chek rasmini shu yerga yuboring.",
-        parse_mode="Markdown",
-    )
 
 
-@bot.message_handler(func=lambda m: m.text in ["🏆 Hisob reytingi", "/topup_rating"])
-def on_topup_rating(message: types.Message) -> None:
-    prize_text = (
-        "Hisob to'ldirish reytingi sovg'alari:\n"
-        "1-o'rin - 300 000 so'm\n"
-        "2-o'rin - 200 000 so'm\n"
-        "3-o'rin - 100 000 so'm\n"
-        "4-10-o'rinlar - har biri 50 000 so'm\n"
-        "11-15-o'rinlar - Top 10 ga yaqin qolganlar (sovrin yo'q)"
-    )
-    board = build_leaderboard_text(
-        title="Hisobini eng ko'p to'ldirganlar reytingi",
-        prize_footer=prize_text,
-        sort_key_fn=lambda p: p.total_topup_uzs,
-        value_label_fn=lambda p: format_uzs(p.total_topup_uzs),
-    )
-    bot.send_message(message.chat.id, board)
-
+@bot.callback_query_handler(func=lambda call: call.data and call.data.startswith("pay_no:"))
+def cb_pay_no(call: types.CallbackQuery) -> None:
+    if call.from_user.id != ADMIN_ID:
         bot.answer_callback_query(call.id, "Faqat admin rad eta oladi.", show_alert=True)
         return
 
@@ -711,29 +655,11 @@ def on_topup_rating(message: types.Message) -> None:
         )
     except Exception:
         pass
-        @bot.message_handler(commands=["stats"])
-def stats_command(message: types.Message) -> None:
-    if message.from_user.id != ADMIN_ID:
-        bot.reply_to(message, "Bu buyruq faqat admin uchun.")
-        return
-
-    bot.send_message(
-        message.chat.id,
-        f"📊 Bot statistikasi:\n"
-        f"• Noyob foydalanuvchilar: {len(stats_users)} ta\n"
-        f"• Jami kelgan xabarlar: {total_messages_count} ta"
-    )
-
 
 
 @bot.message_handler(content_types=["text"])
 def on_text_message(message: types.Message) -> None:
-        uid = message.from_user.id
-    global total_messages_count
-    stats_users.add(uid)
-    total_messages_count += 1
-
-
+    uid = message.from_user.id
     u = get_user(uid, message.from_user.full_name)
 
     if u.in_test and u.waiting_text and u.current_part:
@@ -783,4 +709,3 @@ def run_web():
 if __name__ == "__main__":
     Thread(target=run_web, daemon=True).start()
     bot.infinity_polling(skip_pending=True)
-
