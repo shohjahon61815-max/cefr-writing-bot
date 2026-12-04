@@ -201,7 +201,8 @@ def main_menu() -> types.ReplyKeyboardMarkup:
     kb.row(types.KeyboardButton("Hisobim"), types.KeyboardButton("Profilim"))
     kb.row(types.KeyboardButton("Bonus"), types.KeyboardButton("Reyting"))
     kb.row(types.KeyboardButton("Hisob to'ldirish"))
-    kb.row("💎 Premium", "🏆 Hisob reytingi")
+    kb.row(types.KeyboardButton("💎 Premium"), types.KeyboardButton("🏆 Hisob reytingi"))
+
 
     return kb
 
