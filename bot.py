@@ -354,17 +354,6 @@ def start_big_test(chat_id: int, u: UserProfile) -> None:
             "Assalomu alaykum! Sizda hozir davom etayotgan katta test bor. Avval joriy qismga javob yuboring.",
         )
         return
-        if u.is_premium:
-        bot.send_message(
-            chat_id,
-            "💎 Sizda *Premium* faol — testlar cheksiz!",
-            parse_mode="Markdown",
-        )
-        u.in_test = True
-        u.current_scores = {}
-        send_part_prompt(chat_id, u, "part1")
-        return
-
     if u.free_tests_used < FREE_TEST_LIMIT:
         u.free_tests_used += 1
         rem_free = FREE_TEST_LIMIT - u.free_tests_used
