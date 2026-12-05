@@ -498,40 +498,205 @@ def handle_rating(message: types.Message) -> None:
             lines.append(f"{idx}-o'rin. <i>Bo'sh o'rin</i> — 0 ball | Sovg'a: <b>{prize}</b>")
     bot.send_message(message.chat.id, "\n".join(lines), reply_markup=main_menu())
 
+# ==========================================
+# 6. MATN VA RASM XABARLARINI QAYTA 
+# ==========================================
+# 6. HISOB TO'LDIRISH, CHEK VA TASDIQLASH
+# ==========================================
+TOPUP_AMOUNTS = [10000, 20000, 50000, 100000, 500000]
 
-@bot.message_handler(func=lambda m: m.text == "💳 Hisob to'ldirish")
-def handle_topup(message: types.Message) -> None:
-    u = get_user(message)
-    u.waiting_receipt = True
-    u.waiting_admin_msg = False
+
+def build_topup_amounts_markup() -> types.InlineKeyboardMarkup:
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("10 000 so'm", callback_data="topup_amt:10000"),
+        types.InlineKeyboardButton("20 000 so'm", callback_data="topup_amt:20000"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("50 000 so'm", callback_data="topup_amt:50000"),
+        types.InlineKeyboardButton("100 000 so'm", callback_data="topup_amt:100000"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("500 000 so'm", callback_data="topup_amt:500000"),
+        types.InlineKeyboardButton("✍️ Qo'lda kiritish", callback_data="topup_custom"),
+    )
+    return markup
+
+
+def build_payment_markup(target_user_id: int, amount: int) -> types.InlineKeyboardMarkup:
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("✅ Tasdiqlash", callback_data=f"pay_ok:{target_user_id}:{amount}"),
+        types.InlineKeyboardButton("❌ Tasdiqlanmadi", callback_data=f"pay_no:{target_user_id}:{amount}"),
+    )
+    return markup
+
+
+def prompt_send_receipt(chat_id: int, amount: int) -> None:
     bot.send_message(
-        message.chat.id,
-        f"💳 <b>Hisob to'ldirish</b>\n\n"
+        chat_id,
+        f"💳 <b>Hisob to'ldirish — {format_uzs(amount)}</b>\n\n"
         f"Karta raqami: <code>{CARD_NUMBER}</code>\n"
-        f"1 ta test narxi: <b>{format_uzs(TASK_PRICE_UZS)}</b>\n\n"
-        f"To'lov qilgach, chek rasmini yoki to'lov tafsilotini shu yerga yuboring — adminga yuboriladi.",
+        f"To'lov summasi: <b>{format_uzs(amount)}</b>\n\n"
+        f"To'lovni amalga oshirgach, <b>chek rasmini</b> yoki to'lov haqida ma'lumotni shu yerga yuboring.",
         reply_markup=main_menu(),
     )
 
 
-# ==========================================
-# 6. MATN VA RASM XABARLARINI QAYTA ISHLASH
-# ==========================================
+@bot.message_handler(func=lambda m: m.text == "💳 Hisob to'ldirish")
+def handle_topup(message: types.Message) -> None:
+    u = get_user(message)
+    u.waiting_receipt = False
+    u.waiting_admin_msg = False
+    setattr(u, "waiting_custom_amount", False)
+    setattr(u, "pending_topup_amount", 0)
+
+    bot.send_message(
+        message.chat.id,
+        "💳 <b>Hisob to'ldirish summasini tanlang</b>\n\n"
+        "Kerakli summani bosing yoki <b>✍️ Qo'lda kiritish</b> tugmasini tanlang:",
+        reply_markup=build_topup_amounts_markup(),
+    )
+
+
+@bot.callback_query_handler(
+    func=lambda call: call.data and (
+        call.data.startswith("topup_amt:")
+        or call.data == "topup_custom"
+        or call.data.startswith("pay_ok:")
+        or call.data.startswith("pay_no:")
+    )
+)
+def handle_all_callbacks(call: types.CallbackQuery) -> None:
+    data = call.data or ""
+    u = get_user(call)
+
+    if data.startswith("topup_amt:"):
+        try:
+            amount = int(data.split(":", 1)[1])
+        except ValueError:
+            bot.answer_callback_query(call.id, "Xato summa.", show_alert=True)
+            return
+
+        setattr(u, "pending_topup_amount", amount)
+        setattr(u, "waiting_custom_amount", False)
+        u.waiting_receipt = True
+        u.waiting_admin_msg = False
+        bot.answer_callback_query(call.id, f"{format_uzs(amount)} tanlandi")
+        prompt_send_receipt(call.message.chat.id, amount)
+        return
+
+    if data == "topup_custom":
+        setattr(u, "waiting_custom_amount", True)
+        setattr(u, "pending_topup_amount", 0)
+        u.waiting_receipt = False
+        u.waiting_admin_msg = False
+        bot.answer_callback_query(call.id, "Summani yozing")
+        bot.send_message(
+            call.message.chat.id,
+            "✍️ To'ldirmoqchi bo'lgan summani raqam bilan yozing (masalan: <code>35000</code>):",
+            reply_markup=main_menu(),
+        )
+        return
+
+    if data.startswith("pay_ok:") or data.startswith("pay_no:"):
+        if call.from_user.id != ADMIN_ID:
+            bot.answer_callback_query(call.id, "Faqat admin tasdiqlay oladi.", show_alert=True)
+            return
+
+        parts = data.split(":")
+        action = parts[0]
+        try:
+            target_id = int(parts[1])
+            amount = int(parts[2]) if len(parts) > 2 else TASK_PRICE_UZS
+        except (IndexError, ValueError):
+            bot.answer_callback_query(call.id, "Ma'lumotda xatolik.", show_alert=True)
+            return
+
+        target_user = users.get(target_id)
+        if action == "pay_ok":
+            if target_user:
+                target_user.balance_uzs += amount
+            try:
+                bot.send_message(
+                    target_id,
+                    f"✅ <b>To'lovingiz tasdiqlandi!</b>\nHisobingizga <b>{format_uzs(amount)}</b> qo'shildi.",
+                    reply_markup=main_menu(),
+                )
+            except Exception as exc:
+                logging.warning("User notify failed: %s", exc)
+
+            status_label = f"\n\n🟢 <b>HOLAT: TASDIQLANDI ({format_uzs(amount)})</b>"
+            bot.answer_callback_query(call.id, f"{format_uzs(amount)} tasdiqlandi!")
+        else:
+            try:
+                bot.send_message(
+                    target_id,
+                    "❌ <b>To'lovingiz tasdiqlanmadi.</b>\nIltimos, chekni qayta tekshirib yuboring yoki <b>✉️ Adminga yozish</b> tugmasi orqali bog'laning.",
+                    reply_markup=main_menu(),
+                )
+            except Exception as exc:
+                logging.warning("User reject notify failed: %s", exc)
+
+            status_label = "\n\n🔴 <b>HOLAT: TASDIQLANMADI</b>"
+            bot.answer_callback_query(call.id, "Rad etildi.")
+
+        try:
+            base_text = call.message.text or call.message.caption or "💳 To'lov so'rovi"
+            if call.message.text:
+                bot.edit_message_text(
+                    base_text + status_label,
+                    chat_id=call.message.chat.id,
+                    message_id=call.message.message_id,
+                    reply_markup=None,
+                )
+            else:
+                bot.edit_message_caption(
+                    caption=base_text + status_label,
+                    chat_id=call.message.chat.id,
+                    message_id=call.message.message_id,
+                    reply_markup=None,
+                )
+        except Exception as exc:
+            logging.warning("Edit message failed: %s", exc)
+
+
 @bot.message_handler(content_types=["photo"])
 def handle_photo(message: types.Message) -> None:
     u = get_user(message)
     if u.waiting_receipt or u.waiting_admin_msg:
+        is_receipt = u.waiting_receipt
+        amount = getattr(u, "pending_topup_amount", 0) or TASK_PRICE_UZS
         u.waiting_receipt = False
         u.waiting_admin_msg = False
+        setattr(u, "pending_topup_amount", 0)
         caption = message.caption or "(izohsiz rasm)"
-        bot.send_message(
-            ADMIN_ID,
-            f"📩 <b>Yangi rasm/xabar</b>\n"
-            f"Kimdan: <b>{u.full_name}</b> (<code>{u.user_id}</code>)\n"
-            f"Izoh: {caption}\n\n"
-            f"Javob berish: <code>/reply {u.user_id} matn</code>",
-        )
-        bot.forward_message(ADMIN_ID, message.chat.id, message.message_id)
+        photo_id = message.photo[-1].file_id
+
+        if is_receipt:
+            bot.send_photo(
+                ADMIN_ID,
+                photo_id,
+                caption=(
+                    f"💳 <b>Yangi to'lov cheki</b>\n"
+                    f"Kimdan: <b>{u.full_name}</b> (<code>{u.user_id}</code>)\n"
+                    f"Tanlangan summa: <b>{format_uzs(amount)}</b>\n"
+                    f"Izoh: {caption}\n\n"
+                    f"Javob berish: <code>/reply {u.user_id} matn</code>"
+                ),
+                reply_markup=build_payment_markup(u.user_id, amount),
+            )
+        else:
+            bot.send_photo(
+                ADMIN_ID,
+                photo_id,
+                caption=(
+                    f"📩 <b>Yangi rasm/xabar</b>\n"
+                    f"Kimdan: <b>{u.full_name}</b> (<code>{u.user_id}</code>)\n"
+                    f"Izoh: {caption}\n\n"
+                    f"Javob berish: <code>/reply {u.user_id} matn</code>"
+                ),
+            )
         bot.send_message(message.chat.id, "Xabaringiz adminga yuborildi!", reply_markup=main_menu())
 
 
@@ -539,6 +704,23 @@ def handle_photo(message: types.Message) -> None:
 def handle_text(message: types.Message) -> None:
     u = get_user(message)
     text = (message.text or "").strip()
+
+    if getattr(u, "waiting_custom_amount", False):
+        digits_only = re.sub(r"[^\d]", "", text)
+        if not digits_only or int(digits_only) < 1000:
+            bot.send_message(
+                message.chat.id,
+                "⚠️ Iltimos, kamida <b>1 000 so'm</b> bo'lgan to'g'ri summani raqam bilan kiriting (masalan: <code>25000</code>):",
+                reply_markup=main_menu(),
+            )
+            return
+
+        amount = int(digits_only)
+        setattr(u, "waiting_custom_amount", False)
+        setattr(u, "pending_topup_amount", amount)
+        u.waiting_receipt = True
+        prompt_send_receipt(message.chat.id, amount)
+        return
 
     if u.waiting_admin_msg:
         u.waiting_admin_msg = False
@@ -553,13 +735,17 @@ def handle_text(message: types.Message) -> None:
         return
 
     if u.waiting_receipt:
+        amount = getattr(u, "pending_topup_amount", 0) or TASK_PRICE_UZS
         u.waiting_receipt = False
+        setattr(u, "pending_topup_amount", 0)
         bot.send_message(
             ADMIN_ID,
             f"💳 <b>To'lov haqida xabar</b>\n"
             f"Kimdan: <b>{u.full_name}</b> (<code>{u.user_id}</code>)\n"
+            f"Tanlangan summa: <b>{format_uzs(amount)}</b>\n"
             f"Matn: {text}\n\n"
             f"Javob berish: <code>/reply {u.user_id} javobingiz</code>",
+            reply_markup=build_payment_markup(u.user_id, amount),
         )
         bot.send_message(message.chat.id, "Xabaringiz adminga yuborildi!", reply_markup=main_menu())
         return
@@ -602,7 +788,6 @@ def handle_text(message: types.Message) -> None:
         "Menyudagi tugmalardan foydalaning yoki /start bosing.",
         reply_markup=main_menu(),
     )
-
 
 # ==========================================
 # 7. FLASK, UYG'OTUVCHI PING VA POLLING
